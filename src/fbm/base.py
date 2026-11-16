@@ -2,7 +2,8 @@ import jax
 import jax.numpy as jnp
 import math
 from typing import Callable
-from fbm.typings import FloatScalar, JFloat, JArray, JKey
+from fbm.quad import tanh_sinh
+from fbm.typings import FloatScalar, IntScalar, JFloat, JArray, JKey
 
 
 def molchan_golosov(t: FloatScalar, s: FloatScalar, h: float) -> JFloat:
@@ -49,15 +50,21 @@ def molchan_golosov(t: FloatScalar, s: FloatScalar, h: float) -> JFloat:
                         None)
 
 
-def molchan_variance(T: FloatScalar, t: FloatScalar, h: float) -> JFloat:
-    r"""The variance V(T, t) = \int_0^t K(T, s)^2 ds in closed form by regularised incomplete beta functions.
+def molchan_golosov_prod(t1: FloatScalar, t2: FloatScalar, s: FloatScalar, h: float) -> JFloat:
+    """K(t1, s) K(t2, s)
+    """
+    pass
+
+
+def molchan_variance(t: FloatScalar, u: FloatScalar, h: float) -> JFloat:
+    r"""The variance V(t, u) = \int_0^u K(t, s)^2 ds in closed form by regularised incomplete beta functions.
 
     Parameters
     ----------
-    T : FloatScalar
-        The first argument of the kernel.
     t : FloatScalar
-        0 <= t <= T.
+        The first argument of the kernel.
+    u : FloatScalar
+        0 <= u <= t.
     h : float, non-jitable, (0, 1).
 
     Returns
@@ -65,7 +72,7 @@ def molchan_variance(T: FloatScalar, t: FloatScalar, h: float) -> JFloat:
     JFloat
     """
     if h == 0.5:
-        return t
+        return u
 
     beta = jax.scipy.special.beta
     betainc = jax.scipy.special.betainc
@@ -73,7 +80,7 @@ def molchan_variance(T: FloatScalar, t: FloatScalar, h: float) -> JFloat:
     c_h = 2 * h * math.gamma(1.5 - h) / (math.gamma(h + 0.5) * math.gamma(2. - 2. * h))
     zeta = c_h ** 0.5 if h < 0.5 else 0.5 * c_h ** 0.5
     eta = h / c_h ** 0.5
-    chi = 1 - t / T
+    chi = 1 - u / t
 
     a = h + 0.5 if h < 0.5 else h - 0.5
     b = 1 - 2 * h if h < 0.5 else 2 - 2 * h
@@ -89,7 +96,17 @@ def molchan_variance(T: FloatScalar, t: FloatScalar, h: float) -> JFloat:
         i4 = (i5 - i2) / (h * beta(a, b))
     i3 = (1 - chi) ** (2 * h) * betainc(a, b, chi) ** 2 / (2 * h) + i4
 
-    return T ** (2 * h) * (zeta ** 2 * i1 + 2 * zeta * eta * i2 + eta ** 2 * i3)
+    return t ** (2 * h) * (zeta ** 2 * i1 + 2 * zeta * eta * i2 + eta ** 2 * i3)
+
+
+def molchan_pred_cov(i, k, j, h: float, ts: JArray, quadrature: Callable):
+    r"""The predictive covariance C_{i, k, j} = \int_{tau_{j-1}}^{tau_j} K(tau_i, s) K(tau_k, s) ds.
+    """
+    ws, nodes = quadrature(ts[j - 1], ts[j])
+    return jax.lax.cond(i == k,
+                        lambda _: molchan_variance(ts[i], ts[j], h) - molchan_variance(ts[i], ts[j - 1], h),
+                        lambda _: jnp.sum(ws * molchan_golosov_prod(ts[i], ts[k], nodes, h)),
+                        None)
 
 
 def euler_molchan(key: JKey, init: JArray, ts: JArray, h: float, score: Callable) -> tuple[JArray, JArray]:
@@ -138,9 +155,8 @@ def euler_molchan(key: JKey, init: JArray, ts: JArray, h: float, score: Callable
     return ys, zs
 
 
-def euler_molchan_lv2():
-    """A bit fuss to impl., ignore for now.
-    """
+def euler_molchan_lv2(key: JKey, init: JArray, ts: JArray, h: float, score: Callable,
+                      quadrature: Callable = tanh_sinh) -> tuple[JArray, JArray]:
     pass
 
 
