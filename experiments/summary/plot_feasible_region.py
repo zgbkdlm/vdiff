@@ -22,7 +22,7 @@ vs = meshes_plot[1] ** (2 * meshes_plot[0])
 
 fig, axes = plt.subplots(nrows=1, ncols=len(tps), sharex=True, sharey=True, figsize=(16, 4))
 for col, tp in enumerate(tps):
-    axes[col].contourf(*meshes_plot, vs, levels=[0., tp], colors='silver')
+    axes[col].contourf(*meshes_plot, vs, levels=[0., tp], colors='grey', alpha=.7)
     axes[col].contour(*meshes_plot, vs, levels=[tp], linewidths=1.5, colors='black')
     axes[col].vlines(0.5, 0., tp, linestyles='--', linewidth=1.5, colors='black')
     axes[col].scatter(0.5, tp, s=60, c='white', edgecolors='black', linewidths=1.5, zorder=2, clip_on=False,
