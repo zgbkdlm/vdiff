@@ -1,6 +1,6 @@
 import jax.numpy as jnp
 import math
-from fbm.typings import FloatScalar, JArray
+from vdiff.typings import FloatScalar, JArray
 
 
 def tanh_sinh(a: FloatScalar, b: FloatScalar, n: int = 65) -> tuple[JArray, JArray]:

@@ -5,9 +5,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import matplotlib.pyplot as plt
-from fbm.base import euler_maruyama, euler_molchan
-from fbm.syn_models import make_gm_denoising
-from fbm.tools import gm_mean_cov, fwd_gm_path_law, bures
+from vdiff.base import euler_maruyama, euler_volterra, molchan_golosov, molchan_variance
+from vdiff.syn_models import make_gm_denoising
+from vdiff.tools import gm_mean_cov, fwd_gm_path_law, bures
 
 jax.config.update('jax_enable_x64', True)
 
@@ -40,18 +40,23 @@ def sample_fwd(key_, nsamples, variance):
     return ms[cs] + jnp.einsum('nij,nj->ni', eigvecs[cs], (eigvals[cs] + variance) ** 0.5 * gs)
 
 
+def make_fbm(h_):
+    return (lambda t, u: molchan_variance(t, u, h_), T ** (2 * h_)), lambda t, s: molchan_golosov(t, s, h_)
+
+
 # Paths show
 nsteps, npaths = 1024, 3
 ts_ = jnp.linspace(0., T, nsteps + 1)
 key_init, key_noise = jax.random.split(key_paths)
 keys_noise = jax.random.split(key_noise, npaths)
-euler_molchan_jitted = jax.jit(jax.vmap(euler_molchan, in_axes=[0, 0, None, None, None]), static_argnums=(3, 4))
-euler_maruyama_jitted = jax.jit(jax.vmap(euler_maruyama, in_axes=[0, 0, None, None, None]), static_argnums=(3, 4))
+euler_volterra_jitted = jax.jit(jax.vmap(euler_volterra, in_axes=[0, 0, None, None, None]), static_argnums=(3, 4))
+euler_maruyama_jitted = jax.jit(jax.vmap(euler_maruyama, in_axes=[0, 0, None, None, None, None]),
+                                static_argnums=(3, 4, 5))
 
 
 def sim_paths(h_):
     inits = sample_fwd(key_init, npaths, T ** (2 * h_))
-    ys, _ = euler_molchan_jitted(keys_noise, inits, ts_, h_, vscore)
+    ys, _ = euler_volterra_jitted(keys_noise, inits, ts_, vscore, make_fbm(h_)[0])
     return jnp.concatenate([inits[:, None, :], ys], axis=1)
 
 
@@ -80,26 +85,27 @@ keys = jax.random.split(key_sims, num_mcs)
 errs = np.zeros((len(hs), len(nstepss), 2))
 for i, h in enumerate(hs):
     y0s = sample_fwd(key_y0s, num_mcs, T ** (2 * h))
+    vmodel, kernel = make_fbm(h)
     for j, nsteps in enumerate(nstepss):
         ts = jnp.linspace(0., T, nsteps + 1)
         true_law = gm_mean_cov(*fwd_gm_path_law(ws, ms, eigvals, eigvecs, T - ts, h))
 
-        ys_euler_maruyama, _ = euler_maruyama_jitted(keys, y0s, ts, h, vscore)
-        ys_euler_molchan, _ = euler_molchan_jitted(keys, y0s, ts, h, vscore)
+        ys_euler_maruyama, _ = euler_maruyama_jitted(keys, y0s, ts, vscore, vmodel, kernel)
+        ys_euler_volterra, _ = euler_volterra_jitted(keys, y0s, ts, vscore, vmodel)
         paths_euler_maruyama = jnp.concatenate([y0s, ys_euler_maruyama.reshape(num_mcs, -1)], axis=1)
-        paths_euler_molchan = jnp.concatenate([y0s, ys_euler_molchan.reshape(num_mcs, -1)], axis=1)
+        paths_euler_volterra = jnp.concatenate([y0s, ys_euler_volterra.reshape(num_mcs, -1)], axis=1)
 
         approx_law_euler_maruyama = jnp.mean(paths_euler_maruyama, axis=0), jnp.cov(paths_euler_maruyama, rowvar=False)
-        approx_law_euler_molchan = jnp.mean(paths_euler_molchan, axis=0), jnp.cov(paths_euler_molchan, rowvar=False)
+        approx_law_euler_volterra = jnp.mean(paths_euler_volterra, axis=0), jnp.cov(paths_euler_volterra, rowvar=False)
 
         error_euler_maruyama = bures(true_law, approx_law_euler_maruyama) / (nsteps + 1) ** 0.5
-        error_euler_molchan = bures(true_law, approx_law_euler_molchan) / (nsteps + 1) ** 0.5
-        errs[i, j] = error_euler_maruyama, error_euler_molchan
+        error_euler_volterra = bures(true_law, approx_law_euler_volterra) / (nsteps + 1) ** 0.5
+        errs[i, j] = error_euler_maruyama, error_euler_volterra
 
 fig, axes = plt.subplots(nrows=1, ncols=len(hs), sharey=True, figsize=(16, 5))
 for col, h in enumerate(hs):
     axes[col].plot(nstepss, errs[col, :, 0], marker='o', label='Euler--Maruyama')
-    axes[col].plot(nstepss, errs[col, :, 1], marker='s', label='Euler--Molchan')
+    axes[col].plot(nstepss, errs[col, :, 1], marker='s', label='Euler--Volterra')
     axes[col].set_xscale('log', base=2)
     axes[col].set_yscale('log')
     axes[col].set_title(f'$h={h}$')

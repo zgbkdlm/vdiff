@@ -1,11 +1,12 @@
 """
 Generic Feynman--Kac models.
+Adapted from `https://github.com/zgbkdlm/rwd`.
 """
 import math
 import jax
 import jax.numpy as jnp
-from fbm.tools import leading_concat
-from fbm.typings import JArray, JKey, PyTree
+from vdiff.tools import leading_concat
+from vdiff.typings import JArray, JKey, PyTree
 from typing import Callable, Union, NamedTuple, Optional
 
 
@@ -30,7 +31,8 @@ def smc_feynman_kac(key: JKey,
                     nparticles: int,
                     nsteps: int,
                     resampling: Callable[[JKey, JArray], JArray],
-                    resampling_threshold: float = 1.) -> tuple[JArray, JArray, JArray]:
+                    resampling_threshold: float = 1.,
+                    return_path: bool = False) -> tuple[JArray, JArray, JArray]:
     r"""Sequential Monte Carlo simulation of a Feynman--Kac model.
 
     .. math::
@@ -61,11 +63,13 @@ def smc_feynman_kac(key: JKey,
     resampling_threshold : float, default=1.
         The threshold of ESS for resampling. If the current ESS < threshold * N, then apply resampling. Default is 1
         meaning resampling at every step.
+    return_path : bool, default=False
+        Whether return the full path. Default is no for this project because this the state is already an entire path.
 
     Returns
     -------
-    JArrays [(N + 1, s, ...), (N + 1, s), (N + 1, )]
-    A tuple of three arrays: samples, weights, and effective sample sizes.
+    JArrays [(N + 1, s, ...), (N + 1, s), (N + 1, )] or JArrays [(s, ...), (s, ), (N + 1, )]
+        A tuple of three arrays: samples, weights, and effective sample sizes
     """
     key_init, key_body = jax.random.split(key)
     flat_log_ws = -math.log(nparticles) * jnp.ones(nparticles)
@@ -92,11 +96,18 @@ def smc_feynman_kac(key: JKey,
         log_ws = log_ws_ - jax.scipy.special.logsumexp(log_ws_)
         ess = compute_ess(log_ws)
 
-        return (prop_samples, log_ws, ess), (prop_samples, log_ws, ess)
+        if return_path:
+            return (prop_samples, log_ws, ess), (prop_samples, log_ws, ess)
+        else:
+            return (prop_samples, log_ws, ess), ess
 
     keys = jax.random.split(key_body, num=nsteps)
-    _, (sampless, log_wss, esss) = jax.lax.scan(scan_body, (samples0, log_ws0, ess0), (scan_pytree, keys))
-    return leading_concat(samples0, sampless), leading_concat(log_ws0, log_wss), leading_concat(ess0, esss)
+    if return_path:
+        _, (sampless, log_wss, esss) = jax.lax.scan(scan_body, (samples0, log_ws0, ess0), (scan_pytree, keys))
+        return leading_concat(samples0, sampless), leading_concat(log_ws0, log_wss), leading_concat(ess0, esss)
+    else:
+        (samplesN, log_wsN, _), esss = jax.lax.scan(scan_body, (samples0, log_ws0, ess0), (scan_pytree, keys))
+        return samplesN, log_wsN, leading_concat(ess0, esss)
 
 
 def compute_ess(log_ws: JArray) -> JArray:

@@ -1,5 +1,5 @@
 [project]
-name = "fbm"
+name = "vdiff"
 version = "0.1.0"
 authors = [{ name = "Zheng Zhao" }]
 requires-python = ">=3.15"

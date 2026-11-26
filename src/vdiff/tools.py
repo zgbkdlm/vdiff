@@ -1,7 +1,7 @@
 import jax
 import jax.numpy as jnp
 import math
-from fbm.typings import JArray, JFloat, Array
+from vdiff.typings import JArray, JFloat, Array
 
 
 def leading_concat(a: JArray, b: JArray) -> JArray:
@@ -55,7 +55,7 @@ def bures(law0, law1):
 
 
 def fwd_gm_path_law(ws0: JArray, ms0: JArray, eigvals0: JArray, eigvecs0: JArray,
-                    ts: JArray, h: float):
+                    ts: JArray, h: float, q: float = 1.):
     """Let X0 ~ GM with the given weights, means, and covs (eig),
     and define the fBM noising Xt = X0 + Bt. This computes the joint law of (X0, X1, ... XN) which is too a GM.
 
@@ -67,6 +67,8 @@ def fwd_gm_path_law(ws0: JArray, ms0: JArray, eigvals0: JArray, eigvecs0: JArray
     eigvecs0 : (n, d, d)
     ts : (nsteps + 1, )
     h : float, (0, 1)
+    q : float > 0
+        Scaling (dispersion) constant.
 
     Returns
     -------
@@ -74,7 +76,8 @@ def fwd_gm_path_law(ws0: JArray, ms0: JArray, eigvals0: JArray, eigvecs0: JArray
         Weights, means, covariances (eig).
     """
     n, d = ms0.shape
-    fbm_cov = 0.5 * (ts[:, None] ** (2 * h) + ts[None, :] ** (2 * h) - jnp.abs(ts[:, None] - ts[None, :]) ** (2 * h))
+    fbm_cov = 0.5 * q ** 2 * (ts[:, None] ** (2 * h) + ts[None, :] ** (2 * h)
+                              - jnp.abs(ts[:, None] - ts[None, :]) ** (2 * h))
 
     eigvals_t, eigvecs_t = jnp.linalg.eigh(eigvals0[:, :, None, None] + fbm_cov)
     ms = jnp.tile(ms0, (1, ts.shape[0]))

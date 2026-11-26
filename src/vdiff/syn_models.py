@@ -1,6 +1,6 @@
 import jax
 import jax.numpy as jnp
-from fbm.tools import logpdf_mvn
+from vdiff.tools import logpdf_mvn
 
 
 def make_gm_denoising(ws, ms, eigvals, eigvecs, a, b, ts):

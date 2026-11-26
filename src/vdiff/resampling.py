@@ -18,7 +18,7 @@ Copyright 2020 The Blackjax developers, and Adrien Corenflos
 """
 import jax
 import jax.numpy as jnp
-from fbm.typings import JArray, JKey
+from vdiff.typings import JArray, JKey
 
 
 def _sorted_uniforms(n, key: JKey) -> JArray:
