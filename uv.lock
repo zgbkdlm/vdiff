@@ -561,25 +561,18 @@ wheels = [
 [[package]]
 name = "vdiff"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
-    { name = "jax" },
+    { name = "jax", extra = ["cuda13"] },
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "scipy" },
 ]
 
-[package.optional-dependencies]
-gpu = [
-    { name = "jax", extra = ["cuda13"] },
-]
-
 [package.metadata]
 requires-dist = [
-    { name = "jax", specifier = ">=0.12.0.1" },
-    { name = "jax", extras = ["cuda13"], marker = "extra == 'gpu'" },
+    { name = "jax", extras = ["cuda13"], specifier = ">=0.12.0.1" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "scipy", specifier = ">=1.18.1" },
 ]
-provides-extras = ["gpu"]

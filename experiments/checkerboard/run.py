@@ -118,12 +118,12 @@ for i in range(nchunks):
         ys[id_l:id_u], zs[id_l:id_u] = integrator(keys_sim, inits)
 
 # save as npz
-filename = (f'{args.integrator}-{args.nsteps}-{args.scheduler}-{args.H}-{args.ref_var}-'
+filename = (f'{args.integrator}-{args.nsteps}-{args.scheduler}-{args.H}-{ref_var}-'
             f'{"true_ref" if args.true_ref else "common_ref"}.npz')
 results = dict(zs=zs, ts=ts, h=h, ref_var=ref_var, half_width=half_width)
 if is_fbm:
     results['ys'] = ys
 if args.proj_last:
     results['proj_samples'] = proj_samples
-np.savez_compressed('./gm/results/' + filename, **results)
+np.savez_compressed('./checkerboard/results/' + filename, **results)
 print('bingo')

@@ -7,7 +7,7 @@ nstepss='4 8 16 32 64 128'
 
 export JAX_PLATFORMS=cpu
 
-mkdir -p ./gm/results
+mkdir -p ./checkerboard/results
 
 for integrator in 'ev' 'em' 'emm' 'ddpm'
 do
@@ -27,10 +27,10 @@ do
       for true_ref in '' '--true_ref'
       do
         if [[ "$1" == "--theia" ]]; then
-          # run on theia, at most 10 runs at one time
+          # run on theia, at most 20 runs at one time
           for nsteps in $nstepss
           do
-            while (( $(jobs -rp | wc -l) >= 10 )); do wait -n; done
+            while (( $(jobs -rp | wc -l) >= 20 )); do wait -n; done
             python ./checkerboard/run.py --d=$d --integrator=$integrator --nsteps=$nsteps --scheduler=$scheduler --H=$H --ref_var=$ref_var --proj_last $true_ref &
           done
         else

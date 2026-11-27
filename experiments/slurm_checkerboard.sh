@@ -19,7 +19,7 @@ cd $WRKDIR/vdiff
 source .venv/bin/activate
 
 cd ./experiments
-mkdir -p ./gm/results
+mkdir -p ./checkerboard/results
 
 export JAX_PLATFORMS=cpu
 
