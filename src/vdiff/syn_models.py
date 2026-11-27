@@ -89,3 +89,37 @@ def make_norm_denoising(m, eigvals, eigvecs, a, b, ts):
         return -((x - m) @ eigvecs / (eigvals + v)) @ eigvecs.T
 
     return score, vscore
+
+
+def make_checkerboard_denoising(half_width, ncells=4):
+    """FFJORD like checkerboard data. ncells x ncells checkerboard on [-half_width, half_width]^2.
+    The cell (i, j) is black when i + j is even.
+
+    Parameters
+    ----------
+    half_width : float
+    ncells : int, default=4
+        Number of cells per side, even.
+
+    Returns
+    -------
+    Callable (d, ), () -> (d, )
+        The score s(z, v) of X_0 + R ~ N(0, v), where v is the variance NOT time, and d is even.
+    """
+    half_cell = half_width / ncells
+    centres = jnp.linspace(-half_width + half_cell, half_width - half_cell, ncells)
+    ws = ((jnp.arange(ncells)[:, None] + jnp.arange(ncells)[None, :]) % 2 == 0) / (2 * half_width ** 2)
+
+    def log_masses(x, v):
+        rs = jnp.abs(x - centres)
+        log_uppers = jax.scipy.special.log_ndtr((half_cell - rs) / v ** 0.5)
+        log_lowers = jax.scipy.special.log_ndtr(-(half_cell + rs) / v ** 0.5)
+        return log_uppers + jnp.log1p(-jnp.exp(log_lowers - log_uppers))
+
+    def vlogpdf_pair(z, v):
+        return jax.scipy.special.logsumexp(log_masses(z[0], v)[:, None] + log_masses(z[1], v)[None, :], b=ws)
+
+    def vscore(z, v):
+        return jax.vmap(jax.grad(vlogpdf_pair), in_axes=[0, None])(z.reshape(-1, 2), v).reshape(-1)
+
+    return vscore

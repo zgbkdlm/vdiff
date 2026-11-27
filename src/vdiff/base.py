@@ -1,8 +1,11 @@
 import jax
 import jax.numpy as jnp
+import numpy as np
 import math
 from typing import Callable
+from scipy.optimize import minimize_scalar
 from vdiff.quad import tanh_sinh
+from vdiff.tools import leading_concat
 from vdiff.typings import FloatScalar, IntScalar, JFloat, JArray, JKey
 
 
@@ -136,7 +139,8 @@ def molchan_pred_cov(i, k, j, h: float, ts: JArray, quadrature: Callable, q: flo
 
 
 def euler_volterra(key: JKey, init: JArray, ts: JArray,
-                   score: Callable, vmodel: tuple[Callable, JArray]) -> tuple[JArray, JArray]:
+                   score: Callable, vmodel: tuple[Callable, JArray],
+                   proj_last: bool = False) -> tuple[JArray, JArray] | tuple[JArray, JArray, JArray]:
     r"""Euler--Volterra (level 1) for the Volterra reversal.
 
     Parameters
@@ -151,11 +155,15 @@ def euler_volterra(key: JKey, init: JArray, ts: JArray,
         and its reverse-time initial v_0 = \int_0^T K(T, s)^2 ds.
     score : Callable (d, ), () -> (d, )
         The score s(z, v) of X_0 + R ~ N(0, v), where v is the variance NOT time.
+    proj_last : bool, default=False
+        Whether additionally return the Tweedie projection Z + v s(Z, v) at tau_{N-1}. The path is not affected.
 
     Returns
     -------
-    JArray (nsteps, d), JArray (nsteps, d)
-        Y and Z at tau1, ..., tauN.
+    JArray (nsteps + 1, d), JArray (nsteps + 1, d)
+        Y and Z at tau0, tau1, ..., tauN.
+    JArray (d, )
+        `proj_sample`, returned only when `proj_last`.
     """
     nsteps, d = ts.shape[0] - 1, init.shape[0]
     T = ts[-1]
@@ -182,7 +190,10 @@ def euler_volterra(key: JKey, init: JArray, ts: JArray,
 
     _, (zs, scores) = jax.lax.scan(scan_body, init, (rnds, vs[-1], vs_pred))
     ys = init + jnp.einsum('kj,jd->kd', vs ** 0.5, scores * vs[-1, :, None] ** 0.5 - rnds)
-    return ys, zs
+    if proj_last:
+        proj_sample = zs[-2] + vs_pred[-1] * scores[-1]
+        return leading_concat(init, ys), leading_concat(init, zs), proj_sample
+    return leading_concat(init, ys), leading_concat(init, zs)
 
 
 def euler_volterra_lv2(key: JKey, init: JArray, ts: JArray, h: float, score: Callable,
@@ -191,7 +202,11 @@ def euler_volterra_lv2(key: JKey, init: JArray, ts: JArray, h: float, score: Cal
 
 
 def euler_maruyama(key: JKey, init: JArray, ts: JArray,
-                   score: Callable, vmodel: tuple[Callable, JArray], kernel: Callable) -> tuple[JArray, JArray]:
+                   score: Callable,
+                   vmodel: tuple[Callable, JArray],
+                   kernel: Callable,
+                   mid_rule: bool = True,
+                   proj_last: bool = False) -> tuple[JArray, JArray] | tuple[JArray, JArray, JArray]:
     r"""Euler--Maruyama for the Volterra reversal. The singularity problems were dealt with midpoints.
 
     Parameters
@@ -207,18 +222,24 @@ def euler_maruyama(key: JKey, init: JArray, ts: JArray,
         A tuple containing the Volterra variance function V(t, u) = \int_0^u K(t, s)^2 ds and the reverse-time initial v_0.
     kernel : Callable float, float -> float
         The Volterra kernel K(t, s), which is zero for s > t.
+    mid_rule : bool, default=True
+        Whether use mid time points to avoid singularity problems.
+    proj_last : bool, default=False
+        Whether additionally return the Tweedie projection Z + v s(Z, v) at tau_{N-1}. The path is not affected.
 
     Returns
     -------
-    JArray (nsteps, d), JArray (nsteps, d)
-        Y and Z at tau1, ..., tauN.
+    JArray (nsteps + 1, d), JArray (nsteps + 1, d)
+        Y and Z at tau0, tau1, ..., tauN.
+    JArray (d, )
+        `proj_sample`, returned only when `proj_last`.
     """
     nsteps, d = ts.shape[0] - 1, init.shape[0]
     T = ts[-1]
     key_rnds, _ = jax.random.split(key)
 
     dts = jnp.diff(ts)
-    mid_ts = (ts[:-1] + ts[1:]) / 2
+    mid_ts = (ts[:-1] + ts[1:]) / 2 if mid_rule else ts[:-1]
     rnds = jax.random.normal(key_rnds, (nsteps, d))
 
     volterra_variance, v0 = vmodel
@@ -237,13 +258,18 @@ def euler_maruyama(key: JKey, init: JArray, ts: JArray,
 
     _, (zs, scores) = jax.lax.scan(scan_body, init, (rnds, gs, dts, vs_pred))
     ys = init + jnp.einsum('kj,jd->kd', km, scores * (gs * dts)[:, None] - dts[:, None] ** 0.5 * rnds)
-    return ys, zs
+    if proj_last:
+        proj_sample = zs[-2] + vs_pred[-1] * scores[-1]
+        return leading_concat(init, ys), leading_concat(init, zs), proj_sample
+    return leading_concat(init, ys), leading_concat(init, zs)
 
 
 def ddpm(key: JKey, init: JArray, ts: JArray,
-         score: Callable, vmodel: tuple[Callable, JArray]) -> tuple[JArray, JArray]:
+         score: Callable, vmodel: tuple[Callable, JArray],
+         proj_last: bool = False) -> tuple[JArray, JArray] | tuple[JArray, JArray, JArray]:
     r"""DDPM for the Volterra reversal. Sample Z via DDPM, then transform Z to Y by
     Y_\tau = Y_0 + \int_0^\tau K(\tau, s) / K(T, s) dZ_s.
+    The posterior variance is zero at the last step, which takes the Euler--Volterra variance instead.
 
     Parameters
     ----------
@@ -256,11 +282,15 @@ def ddpm(key: JKey, init: JArray, ts: JArray,
         The score s(z, v) of X_0 + R ~ N(0, v), where v is the variance NOT time.
     vmodel : (Callable float, float -> float, JArray)
         A tuple containing the Volterra variance function V(t, u) = \int_0^u K(t, s)^2 ds and the reverse-time initial v_0.
+    proj_last : bool, default=False
+        Whether additionally return the Tweedie projection Z + v s(Z, v) at tau_{N-1}. The path is not affected.
 
     Returns
     -------
-    JArray (nsteps, d), JArray (nsteps, d)
-        Y and Z at tau1, ..., tauN.
+    JArray (nsteps + 1, d), JArray (nsteps + 1, d)
+        Y and Z at tau0, tau1, ..., tauN.
+    JArray (d, )
+        `proj_sample`, returned only when `proj_last`.
     """
     nsteps, d = ts.shape[0] - 1, init.shape[0]
     T = ts[-1]
@@ -276,15 +306,82 @@ def ddpm(key: JKey, init: JArray, ts: JArray,
     ks_, js = jnp.tril_indices(nsteps)
     vs = jnp.zeros((nsteps, nsteps)).at[ks_, js].set(jax.vmap(v_entry)(ks_, js))
     vs_pred = v0 - jax.vmap(lambda t: volterra_variance(T, t))(ts[:-1])
-    vs_post = vs[-1] * jnp.concatenate([vs_pred[1:], jnp.zeros(1)], axis=0) / vs_pred
+    vs_post = vs[-1] * jnp.concatenate([vs_pred[1:], vs_pred[-1:]], axis=0) / vs_pred
 
     def scan_body(carry, elem):
         rnd, v_, v_pred, v_post = elem
-        z = carry
+        z, _ = carry
 
-        z = z + score(z, v_pred) * v_ - v_post ** 0.5 * rnd
-        return z, z
+        score_eval = score(z, v_pred)
+        z = z + score_eval * v_ - v_post ** 0.5 * rnd
+        return (z, score_eval), z
 
-    _, zs = jax.lax.scan(scan_body, init, (rnds, vs[-1], vs_pred, vs_post))
+    (_, score_last), zs = jax.lax.scan(scan_body, (init, jnp.zeros(d)), (rnds, vs[-1], vs_pred, vs_post))
     ys = init + jnp.einsum('kj,jd->kd', (vs / vs[-1]) ** 0.5, jnp.diff(zs, axis=0, prepend=init[None, :]))
-    return ys, zs
+    if proj_last:
+        proj_sample = zs[-2] + vs_pred[-1] * score_last
+        return leading_concat(init, ys), leading_concat(init, zs), proj_sample
+    return leading_concat(init, ys), leading_concat(init, zs)
+
+
+def transform_path(zs: JArray, ts: JArray, vmodel: tuple[Callable, JArray]) -> JArray:
+    r"""Given a path of Z at tau0, tau1, ..., tauN, get the path of Y by
+    Y_\tau = Y_0 + \int_0^\tau K(\tau, s) / K(T, s) dZ_s.
+
+    Parameters
+    ----------
+    zs : JArray (nsteps + 1, d)
+        Z at tau0, tau1, ..., tauN.
+    ts : JArray (nsteps + 1, )
+        0 = tau0 < ... < tauN = T.
+    vmodel : (Callable float, float -> float, JArray)
+        A tuple containing the Volterra variance function V(t, u) = \int_0^u K(t, s)^2 ds and the reverse-time initial v_0.
+
+    Returns
+    -------
+    JArray (nsteps + 1, d)
+        Y at tau0, tau1, ..., tauN.
+    """
+    nsteps = ts.shape[0] - 1
+    volterra_variance, _ = vmodel
+
+    def v_entry(k, j):
+        s = ts[k + 1]
+        return volterra_variance(s, ts[j + 1]) - volterra_variance(s, ts[j])
+
+    ks_, js = jnp.tril_indices(nsteps)
+    vs = jnp.zeros((nsteps, nsteps)).at[ks_, js].set(jax.vmap(v_entry)(ks_, js))
+    return leading_concat(zs[0], zs[0] + jnp.einsum('kj,jd->kd', (vs / vs[-1]) ** 0.5, jnp.diff(zs, axis=0)))
+
+
+def estimate_hurst(kernel_variance: Callable, ts: JArray, gamma: float, ref_variance: float) -> float:
+    r"""Estimating the Hurst parameter by minimising the Euler--Volterra error of a Gaussian target N(m, gamma),
+    see paper.
+
+    Parameters
+    ----------
+    kernel_variance : Callable float, float, float -> float
+        The variance of an fBM kernel, e.g., `molchan_variance` or `riemann_variance`.
+    ts : JArray (nsteps + 1, )
+    gamma : float
+        The variance of the Gaussian target.
+    ref_variance : float
+        A given reference variance v_0.
+
+    Returns
+    -------
+    float
+
+    Notes
+    -----
+    This is BIASED!
+    """
+    T = ts[-1]
+    gamma = np.asarray(gamma)
+
+    def error(h):
+        vs = ref_variance * (1 - jax.vmap(lambda t: kernel_variance(T, t, h))(ts[:-1]) / kernel_variance(T, T, h))
+        vs = np.concatenate([np.asarray(vs), np.zeros(1)], axis=0)
+        return gamma ** 2 * np.sum((vs[:-1] - vs[1:]) ** 2 / ((gamma + vs[1:]) ** 2 * (gamma + vs[:-1])))
+
+    return minimize_scalar(error, bounds=(0., 1.), method='bounded').x

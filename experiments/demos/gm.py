@@ -57,7 +57,7 @@ euler_maruyama_jitted = jax.jit(jax.vmap(euler_maruyama, in_axes=[0, 0, None, No
 def sim_paths(h_):
     inits = sample_fwd(key_init, npaths, T ** (2 * h_))
     ys, _ = euler_volterra_jitted(keys_noise, inits, ts_, vscore, make_fbm(h_)[0])
-    return jnp.concatenate([inits[:, None, :], ys], axis=1)
+    return ys
 
 
 paths_standard = sim_paths(0.5)
@@ -92,8 +92,8 @@ for i, h in enumerate(hs):
 
         ys_euler_maruyama, _ = euler_maruyama_jitted(keys, y0s, ts, vscore, vmodel, kernel)
         ys_euler_volterra, _ = euler_volterra_jitted(keys, y0s, ts, vscore, vmodel)
-        paths_euler_maruyama = jnp.concatenate([y0s, ys_euler_maruyama.reshape(num_mcs, -1)], axis=1)
-        paths_euler_volterra = jnp.concatenate([y0s, ys_euler_volterra.reshape(num_mcs, -1)], axis=1)
+        paths_euler_maruyama = ys_euler_maruyama.reshape(num_mcs, -1)
+        paths_euler_volterra = ys_euler_volterra.reshape(num_mcs, -1)
 
         approx_law_euler_maruyama = jnp.mean(paths_euler_maruyama, axis=0), jnp.cov(paths_euler_maruyama, rowvar=False)
         approx_law_euler_volterra = jnp.mean(paths_euler_volterra, axis=0), jnp.cov(paths_euler_volterra, rowvar=False)

@@ -18,7 +18,7 @@ plt.rcParams.update({
     'text.latex.preamble': r'\usepackage{amsmath,amsfonts}',
     'font.size': 21})
 
-T = 4.
+T = 1.
 n, d = 4, 2
 hs = [0.1, 0.3, 0.5, 0.7, 0.9]
 
@@ -53,9 +53,8 @@ key_init, key_noise = jax.random.split(key_sampling)
 
 def sim_paths(h_):
     init = jnp.zeros(d)
-    vmodel = (lambda t, u: molchan_variance(t, u, h_), T ** (2 * h_))
-    ys_, zs_ = euler_volterra(key_noise, init, ts, vscore, vmodel)
-    return jnp.concatenate([init[None, :], ys_], axis=0), jnp.concatenate([init[None, :], zs_], axis=0)
+    vmodel = (lambda t, u: molchan_variance(t, u, h_, q=2), 2 ** 2 * T ** (2 * h_))
+    return euler_volterra(key_noise, init, ts, vscore, vmodel)
 
 
 # plot

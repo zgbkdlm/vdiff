@@ -1,7 +1,7 @@
 import jax
 import jax.numpy as jnp
 import math
-from vdiff.typings import JArray, JFloat, Array
+from vdiff.typings import JArray, JFloat, Array, JKey
 
 
 def leading_concat(a: JArray, b: JArray) -> JArray:
@@ -13,6 +13,61 @@ def leading_concat(a: JArray, b: JArray) -> JArray:
         return jnp.concatenate([a, b[None, ...]], axis=0)
     else:
         return jnp.concatenate([a[None, ...], b], axis=0)
+
+
+def sampling_gm(key: JKey, ws: Array, ms: Array, eigvals: Array, eigvecs: Array) -> JArray:
+    """Sampling a Gaussian mixture distribution.
+
+    Parameters
+    ----------
+    key : JKey
+        A JAX random key.
+    ws : Array (n, )
+        The weights.
+    ms : Array (n, d)
+        The means.
+    eigvals : Array (n, d)
+        The eigenvalues of the covariance matrices.
+    eigvecs : Array (n, d, d)
+        The eigenvectors of the covariance matrices.
+
+    Returns
+    -------
+    JAarray (shape, d)
+        A sample from the Gaussian mixture distribution.
+    """
+    n, d = ws.shape[0], ms.shape[1]
+    key_cat, key_nor = jax.random.split(key)
+
+    ind = jax.random.choice(key_cat, n, p=ws)
+    return ms[ind] + eigvecs[ind] @ (eigvals[ind] ** 0.5 * jax.random.normal(key_nor, (d,)))
+
+
+def sampling_checkerboard(key: JKey, d: int, half_width: float, ncells: int = 4) -> JArray:
+    """Sampling FFJORD-like checkerboard
+
+    Parameters
+    ----------
+    key : JKey
+        A JAX random key.
+    d : int
+        The dimension, even.
+    half_width : float
+        Half width of the board.
+    ncells : int, default=4
+        Number of cells per side, even.
+
+    Returns
+    -------
+    JArray (d, )
+        A sample from the checkerboard distribution.
+    """
+    key_row, key_col, key_unif = jax.random.split(key, 3)
+
+    rows = jax.random.randint(key_row, (d // 2,), 0, ncells)
+    cols = 2 * jax.random.randint(key_col, (d // 2,), 0, ncells // 2) + rows % 2
+    cells = jnp.concatenate([rows[:, None], cols[:, None]], axis=1)
+    return (-half_width + 2 * half_width / ncells * (cells + jax.random.uniform(key_unif, (d // 2, 2)))).reshape(-1)
 
 
 def logpdf_mvn(x, m, eigvals, eigvecs):
@@ -111,3 +166,15 @@ def op_except_leading(arr: Array, op) -> JArray:
         return op(arr)
     else:
         return op(jnp.reshape(arr, (arr.shape[0], -1)), axis=-1)
+
+
+def print_argparse(args, title: str):
+    args_dict = vars(args)
+    max_chars = max(len(title), max(len(key) + len(str(value)) + 2 for key, value in args_dict.items()))
+
+    message = '-' * max_chars + '\n' + title + '\n' + '-' * max_chars + '\n'
+    for key, value in args_dict.items():
+        message += f'{key}: {value}\n'
+    message += '-' * max_chars + '\n'
+    print(message)
+    return message
