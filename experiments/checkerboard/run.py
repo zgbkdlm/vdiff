@@ -5,7 +5,8 @@ import argparse
 import jax
 import jax.numpy as jnp
 import numpy as np
-from vdiff.schedulers import make_linear, make_cosine, make_geometric, make_molchan_golosov, make_riemann_liouville
+from vdiff.schedulers import (make_linear, make_cosine, make_geometric, make_molchan_golosov, make_riemann_liouville,
+                              make_riemann_x_lin, make_riemann_x_geo)
 from vdiff.base import euler_maruyama, euler_volterra, ddpm, molchan_variance, riemann_variance, estimate_hurst
 from vdiff.syn_models import make_checkerboard_denoising
 from vdiff.tools import print_argparse, sampling_checkerboard
@@ -24,7 +25,8 @@ parser.add_argument('--nsteps', type=int, default=16, help='Integrations steps.'
 parser.add_argument('--proj_last', action='store_true', help='Additionally do the Tweedie projection at the last step.')
 
 # Scheduler
-parser.add_argument('--scheduler', type=str, default='molchan', help='lin, cos, geo, molchan, riemann')
+parser.add_argument('--scheduler', type=str, default='molchan',
+                    help='lin, cos, geo, molchan, riemann, riemann_x_lin, riemann_x_geo')
 parser.add_argument('--H', type=float, default=0.7, help='Hurst. Setting it to 666 will use the estimated optimal.')
 parser.add_argument('--ref_var', type=float, default=16., help='Reference variance.')
 parser.add_argument('--true_ref', action='store_true', help='Use true reference distribution')
@@ -74,13 +76,17 @@ elif args.scheduler == 'molchan':
     if h == 666:
         h = estimate_hurst(molchan_variance, ts, data_var, ref_var)
     kernel, kernel_variance = make_molchan_golosov(ref_var, h, T)
-else:
+elif args.scheduler == 'riemann':
     if h == 666:
         h = estimate_hurst(riemann_variance, ts, data_var, ref_var)
     kernel, kernel_variance = make_riemann_liouville(ref_var, h, T)
+elif args.scheduler == 'riemann_x_lin':
+    kernel, kernel_variance = make_riemann_x_lin(ref_var, h, T=T)
+else:
+    kernel, kernel_variance = make_riemann_x_geo(ref_var, h, T=T)
 
 vmodel = (kernel_variance, ref_var)
-is_fbm = args.scheduler in ['molchan', 'riemann']
+is_fbm = args.scheduler in ['molchan', 'riemann', 'riemann_x_lin', 'riemann_x_geo']
 
 
 # Integrator

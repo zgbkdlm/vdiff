@@ -6,6 +6,8 @@ import jax
 import jax.numpy as jnp
 import math
 from vdiff.base import molchan_golosov, molchan_variance, riemann_liouville, riemann_variance
+from vdiff.quad import tanh_sinh
+from vdiff.tools import hyp2f2
 from typing import Callable
 
 
@@ -154,5 +156,98 @@ def make_riemann_liouville(ref_variance: float, h: float, T: float = 1.) -> tupl
 
     def kernel_variance(t, u):
         return riemann_variance(t, u, h, q)
+
+    return kernel, kernel_variance
+
+
+def make_riemann_x_lin(ref_variance: float, h: float, offset: float = 0.1, slope: float = 19.9,
+                       T: float = 1.) -> tuple[Callable, Callable]:
+    r"""The linear scheduler g_t^2 = q^2 (offset + slope t) of `make_linear` driven by the Riemann--Liouville fBM. See
+    paper for derivation.
+
+    Parameters
+    ----------
+    ref_variance : float
+        A given reference variance v_0.
+    h : float, non-jitable, (0, 1).
+    offset : float
+    slope : float
+    T : float, default=1.
+
+    Returns
+    -------
+    Callable float, float -> float, Callable float, float -> float
+        Kernel and kernel predictive variance.
+    """
+    c1 = 1 / math.gamma(h + 0.5)
+    c2 = math.pi ** 0.5 * slope ** (0.5 - h) / (2 * math.gamma(h + 1))
+
+    def varphi(t, x):
+        c_t = offset + slope * (T - t)
+        c_s = c_t + slope * x
+        return (c1 * c_t ** 0.5 * x ** (h - 0.5)
+                + c2 * c_s ** h * jax.scipy.special.betainc(h + 0.5, 0.5, slope * x / c_s))
+
+    def variance(t, u):
+        ws, xs = tanh_sinh(t - u, t, 129)  # this is unnecessary, need to fix
+        return jnp.sum(ws * varphi(t, xs) ** 2)
+
+    q = (ref_variance / variance(T, T)) ** 0.5
+
+    def kernel(t, s):
+        return jax.lax.cond(s <= t,
+                            lambda _: q * varphi(t, t - s),
+                            lambda _: 0.,
+                            None)
+
+    def kernel_variance(t, u):
+        return q ** 2 * variance(t, u)
+
+    return kernel, kernel_variance
+
+
+def make_riemann_x_geo(ref_variance: float, h: float, iota_min: float = 0.01,
+                       T: float = 1.) -> tuple[Callable, Callable]:
+    r"""The geometric scheduler g_t = iota_min (iota_max / iota_min)^{t / T} (2 log(iota_max / iota_min) / T)^{1 / 2}
+    driven by the Riemann--Liouville fBM. See paper for derivation.
+
+    Parameters
+    ----------
+    ref_variance : float
+        A given reference variance v_0.
+    h : float, non-jitable, (0, 1).
+    iota_min : float
+    T : float, default=1.
+
+    Returns
+    -------
+    Callable float, float -> float, Callable float, float -> float
+        Kernel and kernel predictive variance.
+    """
+    ratio = (ref_variance + iota_min ** 2) ** 0.5 / iota_min
+    rate = math.log(ratio) / T
+    p = h + 0.5
+
+    def psi(x):
+        return (x ** (p - 1) / math.gamma(p)
+                + rate ** (1 - p) * ratio ** (x / T) * jax.scipy.special.gammainc(p, rate * x))
+
+    def psi_variance(x):
+        y = rate * x
+        return rate ** (1 - 2 * p) * (0.5 * (ratio ** (x / T) * jax.scipy.special.gammainc(p, y)) ** 2
+                                      + y ** (2 * p - 1) / ((2 * p - 1) * math.gamma(p) ** 2)
+                                      + y ** (2 * p) * hyp2f2(1., 2 * p, p + 1, 2 * p + 1, y)
+                                      / (2 * math.gamma(p + 1) ** 2))
+
+    q = (ref_variance / psi_variance(T)) ** 0.5
+
+    def kernel(t, s):
+        return jax.lax.cond(s <= t,
+                            lambda _: q * ratio ** ((T - t) / T) * psi(t - s),
+                            lambda _: 0.,
+                            None)
+
+    def kernel_variance(t, u):
+        return q ** 2 * ratio ** (2 * (T - t) / T) * (psi_variance(t) - psi_variance(t - u))
 
     return kernel, kernel_variance

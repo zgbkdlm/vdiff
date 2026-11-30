@@ -1,7 +1,7 @@
 import jax
 import jax.numpy as jnp
 import math
-from vdiff.typings import JArray, JFloat, Array, JKey
+from vdiff.typings import JArray, JFloat, Array, JKey, FloatScalar
 
 
 def leading_concat(a: JArray, b: JArray) -> JArray:
@@ -178,3 +178,12 @@ def print_argparse(args, title: str):
     message += '-' * max_chars + '\n'
     print(message)
     return message
+
+
+def hyp2f2(a1: float, a2: float, b1: float, b2: float, z: FloatScalar, n: int = 64) -> JFloat:
+    r"""The generalised hypergeometric function 2F2(a1, a2; b1, b2; z), summing the first n terms of its series.
+    """
+    ks = jnp.arange(n - 1)
+    ratios = (a1 + ks) * (a2 + ks) / ((b1 + ks) * (b2 + ks) * (ks + 1))
+    coeffs = jnp.concatenate([jnp.ones(1), jnp.cumprod(ratios)], axis=0)
+    return jnp.polyval(coeffs[::-1], z)
