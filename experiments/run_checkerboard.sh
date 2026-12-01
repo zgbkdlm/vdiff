@@ -22,7 +22,7 @@ do
       if [[ $integrator == 'em' ]]; then
         continue
       fi
-      Hs='0.9'
+      Hs='0.3 0.7 0.9'
     else
       Hs='0.5'
     fi
@@ -34,12 +34,17 @@ do
         if [[ $true_ref == '--true_ref' && $scheduler != 'molchan' ]]; then
           continue
         fi
+        # H = 0.5 of molchan and riemann is for the integrator comparison only
+        if [[ $H == '0.5' && $true_ref == '' && ( $scheduler == 'molchan' || $scheduler == 'riemann' ) ]]; then
+          continue
+        fi
         if [[ "$1" == "--theia" ]]; then
-          # run on theia, at most 15 runs at one time
+          # run on theia, at most 15 runs at one time, each followed by its post run
           for nsteps in $nstepss
           do
             while (( $(jobs -rp | wc -l) >= 15 )); do wait -n; done
-            python ./checkerboard/run.py --d=$d --integrator=$integrator --nsteps=$nsteps --scheduler=$scheduler --H=$H --ref_var=$ref_var --proj_last $true_ref &
+            args="--d=$d --integrator=$integrator --nsteps=$nsteps --scheduler=$scheduler --H=$H --ref_var=$ref_var $true_ref"
+            python ./checkerboard/run.py $args --proj_last && python ./checkerboard/post_run.py $args &
           done
         else
           # run on Arrhenius, at most 20 jobs submissions at one time
@@ -51,8 +56,3 @@ do
   done
 done
 wait
-
-# post run on theia
-if [[ "$1" == "--theia" ]]; then
-  python ./checkerboard/post_run.py
-fi

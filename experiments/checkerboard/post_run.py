@@ -1,6 +1,7 @@
 """
-Post running of the checkerboard results, to get errors.
+Post running of one checkerboard result, to get its errors.
 """
+import argparse
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -8,18 +9,29 @@ from ott.tools.sliced import sliced_wasserstein
 from vdiff.base import fbm_cov
 from vdiff.tools import sampling_checkerboard, bures
 
+parser = argparse.ArgumentParser()
+parser.add_argument('--num_mcs', type=int, default=10000, help='The number of MC runs.')
+parser.add_argument('--d', type=int, default=64, help='The problem dimension.')
+parser.add_argument('--integrator', type=str, default='ev',
+                    help='ev: euler volterra, em: euler maruyama, emm: euler maruyama with mid points, ddpm.')
+parser.add_argument('--nsteps', type=int, default=16, help='Integrations steps.')
+parser.add_argument('--scheduler', type=str, default='molchan',
+                    help='lin, cos, geo, molchan, riemann, riemann_x_lin, riemann_x_geo')
+parser.add_argument('--H', type=float, default=0.7, help='Hurst. Setting it to 666 will use the estimated optimal.')
+parser.add_argument('--ref_var', type=float, default=16., help='Reference variance.')
+parser.add_argument('--true_ref', action='store_true', help='Use true reference distribution')
+
+args = parser.parse_args()
 jax.config.update('jax_enable_x64', True)
 
 path = './checkerboard/results/'
 T = 1.
-num_mcs, d = 10000, 128
+num_mcs, d, nsteps = args.num_mcs, args.d, args.nsteps
 half_width = 3 ** 0.5
-nstepss = [4, 8, 16, 32, 64, 128]
-hs = [0.1, 0.3, 0.5, 0.7, 0.9, 666.]
-integrators = ['ev', 'emm', 'ddpm', 'em']
-schedulers = ([('molchan', h_) for h_ in hs] + [('riemann', h_) for h_ in hs]
-              + [('riemann_x_lin', 0.9), ('riemann_x_geo', 0.9)]
-              + [('lin', 0.5), ('cos', 0.5), ('geo', 0.5)])
+ref_var = 1. if args.true_ref else args.ref_var
+filename = (f'{args.integrator}-{args.nsteps}-{args.scheduler}-{args.H}-{ref_var}-'
+            f'{"true_ref" if args.true_ref else "common_ref"}.npz')
+data = np.load(path + filename)
 
 key = jax.random.PRNGKey(666)
 key_data, key_noise = jax.random.split(key)
@@ -31,9 +43,8 @@ def sample_board(key_):
     return sampling_checkerboard(key_, d, half_width)
 
 
-# True samples and the noising
+# True samples
 x0s = sample_board(jax.random.split(key_data, num=num_mcs))
-rnds = jax.random.normal(key_noise, (num_mcs * d // 2, 2))
 
 # Covariance of the 2D checkerboard
 data_cov = jnp.array([[half_width ** 2 / 3, half_width ** 2 / 16],
@@ -94,49 +105,28 @@ def err_path(ys_, ts_, h_, q_):
     return bures(true_law, approx_law) / n ** 0.5
 
 
-# Errors of the samples: pairwise SWD, joint SWD, and pairwise counting, where pairwise averages over all the pairs
-ref_var = 16.
-lim = 1.05 * half_width
-x0_pairss = pairwise(x0s)
-errs = np.full((len(integrators), len(schedulers), len(nstepss), 3), np.nan)
-hists = np.zeros((len(integrators), len(schedulers), len(nstepss), 100, 100))
-hists_off = np.zeros((len(integrators), len(schedulers), len(nstepss), 100, 100))
-
-for i, integrator in enumerate(integrators):
-    for j, (scheduler, h) in enumerate(schedulers):
-        if integrator == 'em' and scheduler not in ['lin', 'cos', 'geo']:
-            continue
-        for k, nsteps in enumerate(nstepss):
-            data = np.load(path + f'{integrator}-{nsteps}-{scheduler}-{h}-{ref_var}-common_ref.npz')
-            proj_samples = data['proj_samples']
-            pairss = pairwise(jnp.asarray(proj_samples))
-            errs[i, j, k] = (jnp.mean(swds(pairss, x0_pairss)), swd(jnp.asarray(proj_samples), x0s),
-                             jnp.mean(countings(pairss, probss_true)))
-            pairs = proj_samples.reshape(-1, 2)
-            hists[i, j, k], _, _ = np.histogram2d(pairs[:, 0], pairs[:, 1], bins=100, range=[[-lim, lim]] * 2)
-            pairs_off = proj_samples[:, 1:-1].reshape(-1, 2)
-            hists_off[i, j, k], _, _ = np.histogram2d(pairs_off[:, 0], pairs_off[:, 1], bins=100,
-                                                      range=[[-lim, lim]] * 2)
-    print(f'Samples | {integrator}')
-np.savez_compressed(path + 'errs_samples.npz', errs=errs, hists=hists, hists_off=hists_off, lim=lim)
-
-# Integrators comparison results
-errs_marginals = np.full((len(hs), 3, len(nstepss), nstepss[-1]), np.nan)
-errs_path = np.full((len(hs), 3, len(nstepss)), np.nan)
-hursts = np.zeros((len(hs), len(nstepss)))
-
-for i, h in enumerate(hs):
-    for k, nsteps in enumerate(nstepss):
-        for j, integrator in enumerate(integrators[:-1]):
-            data = np.load(path + f'{integrator}-{nsteps}-molchan-{h}-1.0-true_ref.npz')
-            ts, hurst = jnp.asarray(data['ts']), data['h']
-            q = (data['ref_var'] / T ** (2 * hurst)) ** 0.5
-            ys = jnp.asarray(data['ys'])
-            noising_marginals = x0s.reshape(-1, 2) + q * (T - ts[1:, None, None]) ** hurst * rnds
-            errs_marginals[i, j, k, :nsteps] = swds(ys[:, 1:].transpose(1, 0, 2).reshape(nsteps, -1, 2),
-                                                    noising_marginals)
-            errs_path[i, j, k] = err_path(ys, T - ts, hurst, q)
-        hursts[i, k] = hurst
-        print(f'Integrators | H = {h} | N = {nsteps}')
-np.savez_compressed(path + 'errs_integrators.npz', errs_marginalss=errs_marginals, errs_path=errs_path, hursts=hursts)
+if args.true_ref:
+    # Integrator errors
+    ts, hurst = jnp.asarray(data['ts']), data['h']
+    q = (data['ref_var'] / T ** (2 * hurst)) ** 0.5
+    ys = jnp.asarray(data['ys'])
+    pairs0 = x0s.reshape(-1, 2)
+    rnds = jax.random.normal(key_noise, (num_mcs * d // 2, 2))
+    errs_marginals = np.zeros(nsteps)
+    for k in range(nsteps):
+        errs_marginals[k] = swd(ys[:, k + 1].reshape(-1, 2), pairs0 + q * (T - ts[k + 1]) ** hurst * rnds)
+    np.savez_compressed(path + 'errs-' + filename, errs_marginals=errs_marginals,
+                        err_path=err_path(ys, T - ts, hurst, q), hurst=hurst)
+else:
+    # Generative error
+    lim = 1.05 * half_width
+    proj_samples = data['proj_samples']
+    pairss = pairwise(jnp.asarray(proj_samples))
+    errs = np.array([jnp.mean(swds(pairss, pairwise(x0s))), swd(jnp.asarray(proj_samples), x0s),
+                     jnp.mean(countings(pairss, probss_true))])
+    pairs = proj_samples.reshape(-1, 2)
+    hist, _, _ = np.histogram2d(pairs[:, 0], pairs[:, 1], bins=100, range=[[-lim, lim]] * 2)
+    pairs_off = proj_samples[:, 1:-1].reshape(-1, 2)
+    hist_off, _, _ = np.histogram2d(pairs_off[:, 0], pairs_off[:, 1], bins=100, range=[[-lim, lim]] * 2)
+    np.savez_compressed(path + 'errs-' + filename, errs=errs, hist=hist, hist_off=hist_off, lim=lim)
 print('done')
