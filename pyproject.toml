@@ -9,6 +9,7 @@ dependencies = [
     "numpy>=2.5.4",
     "ott-jax>=0.6.0",
     "scipy>=1.18.1",
+    "sympy>=1.14.0"
 ]
 
 [build-system]

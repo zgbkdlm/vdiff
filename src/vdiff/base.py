@@ -7,6 +7,22 @@ from scipy.optimize import minimize_scalar
 from vdiff.quad import tanh_sinh
 from vdiff.tools import leading_concat
 from vdiff.typings import FloatScalar, IntScalar, JFloat, JArray, JKey
+from typing import NamedTuple, Optional
+
+
+class VolterraModel(NamedTuple):
+    r"""Abstract of Volterra models.
+
+    v_0: \int^T K(T, s)^2 ds
+    kernel: K
+    kernel_variance: V(t, u) = \int_0^u K(t, s)^2 ds
+    kernel_variance_inc: VV(t, u, s) = \int_s^u K(t, z)^2 dz = V(t, u) - V(t, s). This is needed when it is easier to
+    approx \int_s^u K(t, z)^2 dz.
+    """
+    v0: FloatScalar
+    kernel: Optional[Callable] = None
+    kernel_variance: Optional[Callable] = None
+    kernel_variance_inc: Optional[Callable] = None
 
 
 def fbm_cov(t: FloatScalar, s: FloatScalar, h: float, q: float = 1.):
