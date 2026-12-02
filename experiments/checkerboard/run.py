@@ -67,25 +67,24 @@ score = make_checkerboard_denoising(half_width)
 # Scheduler
 h = args.H
 if args.scheduler == 'lin':
-    kernel, kernel_variance = make_linear(ref_var, T=T)
+    vmodel = make_linear(ref_var, T=T)
 elif args.scheduler == 'cos':
-    kernel, kernel_variance = make_cosine(ref_var, T=T)
+    vmodel = make_cosine(ref_var, T=T)
 elif args.scheduler == 'geo':
-    kernel, kernel_variance = make_geometric(ref_var, T=T)
+    vmodel = make_geometric(ref_var, T=T)
 elif args.scheduler == 'molchan':
     if h == 666:
         h = estimate_hurst(molchan_variance, ts, data_var, ref_var)
-    kernel, kernel_variance = make_molchan_golosov(ref_var, h, T)
+    vmodel = make_molchan_golosov(ref_var, h, T)
 elif args.scheduler == 'riemann':
     if h == 666:
         h = estimate_hurst(riemann_variance, ts, data_var, ref_var)
-    kernel, kernel_variance = make_riemann_liouville(ref_var, h, T)
+    vmodel = make_riemann_liouville(ref_var, h, T)
 elif args.scheduler == 'riemann_x_lin':
-    kernel, kernel_variance = make_riemann_x_lin(ref_var, h, T=T)
+    vmodel = make_riemann_x_lin(ref_var, h, T=T)
 else:
-    kernel, kernel_variance = make_riemann_x_geo(ref_var, h, T=T)
+    vmodel = make_riemann_x_geo(ref_var, h, T=T)
 
-vmodel = (kernel_variance, ref_var)
 is_fbm = args.scheduler in ['molchan', 'riemann', 'riemann_x_lin', 'riemann_x_geo']
 
 
@@ -96,9 +95,9 @@ def integrator(key_, init):
     if args.integrator == 'ev':
         return euler_volterra(key_, init, ts, score, vmodel, proj_last=args.proj_last)
     elif args.integrator == 'em':
-        return euler_maruyama(key_, init, ts, score, vmodel, kernel, mid_rule=False, proj_last=args.proj_last)
+        return euler_maruyama(key_, init, ts, score, vmodel, mid_rule=False, proj_last=args.proj_last)
     elif args.integrator == 'emm':
-        return euler_maruyama(key_, init, ts, score, vmodel, kernel, mid_rule=True, proj_last=args.proj_last)
+        return euler_maruyama(key_, init, ts, score, vmodel, mid_rule=True, proj_last=args.proj_last)
     else:
         return ddpm(key_, init, ts, score, vmodel, proj_last=args.proj_last)
 

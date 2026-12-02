@@ -35,9 +35,9 @@ styles = [dict(color='black', linestyle='--'),
           dict(color='0.5', marker='s', markerfacecolor='0.', markevery=(90, 50))]
 
 fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 6))
-for (kernel, kernel_variance), label, style in zip(schedulers, labels, styles):
-    gs = jax.vmap(lambda t: kernel(T, T - t))(ts)
-    vs = ref_var - jax.vmap(lambda tau: kernel_variance(T, tau))(taus)
+for vmodel, label, style in zip(schedulers, labels, styles):
+    gs = jax.vmap(lambda t: vmodel.kernel(T, T - t))(ts)
+    vs = ref_var - jax.vmap(lambda tau: vmodel.kernel_variance(T, tau))(taus)
     axes[0].plot(ts, gs, linewidth=2.5, markersize=9, markeredgecolor='black', label=label, **style)
     axes[1].plot(taus, vs, linewidth=2.5, markersize=9, markeredgecolor='black', **style)
 axes[0].set_yscale('log')

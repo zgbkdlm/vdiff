@@ -6,7 +6,8 @@ import jax.numpy as jnp
 import numpy as np
 import matplotlib.pyplot as plt
 from functools import partial
-from vdiff.base import euler_volterra, molchan_variance
+from vdiff.base import euler_volterra
+from vdiff.schedulers import make_molchan_golosov
 from vdiff.syn_models import make_gm_denoising
 from vdiff.tools import gm_mean_cov, fwd_gm_path_law, bures, logpdf_mvn
 
@@ -53,7 +54,7 @@ key_init, key_noise = jax.random.split(key_sampling)
 
 def sim_paths(h_):
     init = jnp.zeros(d)
-    vmodel = (lambda t, u: molchan_variance(t, u, h_, q=2), 2 ** 2 * T ** (2 * h_))
+    vmodel = make_molchan_golosov(2 ** 2 * T ** (2 * h_), h_, T)
     return euler_volterra(key_noise, init, ts, vscore, vmodel)
 
 

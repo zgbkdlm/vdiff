@@ -5,7 +5,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import matplotlib.pyplot as plt
-from vdiff.base import euler_maruyama, euler_volterra, molchan_golosov, molchan_variance
+from vdiff.base import euler_maruyama, euler_volterra
+from vdiff.schedulers import make_molchan_golosov
 from vdiff.syn_models import make_gm_denoising
 from vdiff.tools import gm_mean_cov, fwd_gm_path_law, bures
 
@@ -41,7 +42,7 @@ def sample_fwd(key_, nsamples, variance):
 
 
 def make_fbm(h_):
-    return (lambda t, u: molchan_variance(t, u, h_), T ** (2 * h_)), lambda t, s: molchan_golosov(t, s, h_)
+    return make_molchan_golosov(T ** (2 * h_), h_, T)
 
 
 # Paths show
@@ -50,13 +51,12 @@ ts_ = jnp.linspace(0., T, nsteps + 1)
 key_init, key_noise = jax.random.split(key_paths)
 keys_noise = jax.random.split(key_noise, npaths)
 euler_volterra_jitted = jax.jit(jax.vmap(euler_volterra, in_axes=[0, 0, None, None, None]), static_argnums=(3, 4))
-euler_maruyama_jitted = jax.jit(jax.vmap(euler_maruyama, in_axes=[0, 0, None, None, None, None]),
-                                static_argnums=(3, 4, 5))
+euler_maruyama_jitted = jax.jit(jax.vmap(euler_maruyama, in_axes=[0, 0, None, None, None]), static_argnums=(3, 4))
 
 
 def sim_paths(h_):
     inits = sample_fwd(key_init, npaths, T ** (2 * h_))
-    ys, _ = euler_volterra_jitted(keys_noise, inits, ts_, vscore, make_fbm(h_)[0])
+    ys, _ = euler_volterra_jitted(keys_noise, inits, ts_, vscore, make_fbm(h_))
     return ys
 
 
@@ -85,12 +85,12 @@ keys = jax.random.split(key_sims, num_mcs)
 errs = np.zeros((len(hs), len(nstepss), 2))
 for i, h in enumerate(hs):
     y0s = sample_fwd(key_y0s, num_mcs, T ** (2 * h))
-    vmodel, kernel = make_fbm(h)
+    vmodel = make_fbm(h)
     for j, nsteps in enumerate(nstepss):
         ts = jnp.linspace(0., T, nsteps + 1)
         true_law = gm_mean_cov(*fwd_gm_path_law(ws, ms, eigvals, eigvecs, T - ts, h))
 
-        ys_euler_maruyama, _ = euler_maruyama_jitted(keys, y0s, ts, vscore, vmodel, kernel)
+        ys_euler_maruyama, _ = euler_maruyama_jitted(keys, y0s, ts, vscore, vmodel)
         ys_euler_volterra, _ = euler_volterra_jitted(keys, y0s, ts, vscore, vmodel)
         paths_euler_maruyama = ys_euler_maruyama.reshape(num_mcs, -1)
         paths_euler_volterra = ys_euler_volterra.reshape(num_mcs, -1)
