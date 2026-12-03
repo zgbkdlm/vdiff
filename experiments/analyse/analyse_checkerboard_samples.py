@@ -87,7 +87,7 @@ def dot_plot(errs_, xlims, xlabel, filename):
 
 dot_plot(errs[:, :, :, 0], (1e-2, 1.5), 'SWD (pairwise)', 'checkerboard_swd_pair_proj.pdf')
 dot_plot(errs[:, :, :, 1], (1e-2, 1.5), 'SWD (full)', 'checkerboard_swd_full_proj.pdf')
-dot_plot(errs[:, :, :, 2], (1e-2, 1.5), 'Pairwise TV error', 'checkerboard_tv_pair_proj.pdf')
+dot_plot(errs[:, :, :, 2], (4e-2, 1.5), 'Pairwise TV error', 'checkerboard_tv_pair_proj.pdf')
 
 # Showcase
 integrator, nsteps = 'ev', 32
