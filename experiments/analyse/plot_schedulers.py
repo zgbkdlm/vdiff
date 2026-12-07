@@ -19,7 +19,7 @@ T = 1.
 ref_var = 1.
 hs = [0.1, 0.3, 0.5, 0.7, 0.9]
 
-ts = jnp.linspace(1e-5, T - 1e-5, 500)
+ts = jnp.linspace(1e-3, T - 1e-3, 500)
 taus = jnp.linspace(0., T, 256)
 
 schedulers = ([make_linear(ref_var, T=T), make_cosine(ref_var, T=T), make_geometric(ref_var, T=T)]

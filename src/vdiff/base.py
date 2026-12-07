@@ -251,7 +251,7 @@ def euler_maruyama(key: JKey, init: JArray, ts: JArray,
     mid_ts = (ts[:-1] + ts[1:]) / 2 if mid_rule else ts[:-1]
     rnds = jax.random.normal(key_rnds, (nsteps, d))
 
-    km = jax.vmap(jax.vmap(vmodel.kernel, in_axes=[None, 0]), in_axes=[0, None])(ts[1:], mid_ts)
+    km = jnp.tril(jax.vmap(jax.vmap(vmodel.kernel, in_axes=[None, 0]), in_axes=[0, None])(ts[1:], mid_ts))
     gs = km[-1]
     vs_pred = vmodel.v0 - jax.vmap(lambda t: vmodel.kernel_variance(T, t))(ts[:-1])
 
