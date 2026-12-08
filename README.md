@@ -1,5 +1,5 @@
 # About
-This repository features the implementations of the paper "Time reversal of Volterra generative diffusion models". 
+This repository features the implementation of the paper "Time reversal of Volterra generative diffusion models". 
 
 # Install
 Do
@@ -7,11 +7,18 @@ Do
 ```bash
 git clone git@github.com:zgbkdlm/vdiff.git
 cd vdiff
+```
+
+Then
+```bash
 uv sync
 ```
 
-By default, the JAX configuration uses GPU. 
-To use CPU, set `JAX_PLATFORMS=cpu`.
+or 
+```bash
+uv sync --extra cuda13
+```
+if you have a GPU.
 
 # How to reproduce the results
 Go to folder `./experiments` and use this as the working folder. 

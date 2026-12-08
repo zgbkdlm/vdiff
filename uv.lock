@@ -742,12 +742,17 @@ name = "vdiff"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "jax", extra = ["cuda13"] },
+    { name = "jax" },
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "ott-jax" },
     { name = "scipy" },
     { name = "sympy" },
+]
+
+[package.optional-dependencies]
+cuda13 = [
+    { name = "jax", extra = ["cuda13"] },
 ]
 
 [package.dev-dependencies]
@@ -757,13 +762,15 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "jax", extras = ["cuda13"], specifier = ">=0.12.0.1" },
+    { name = "jax", specifier = ">=0.12.0.1" },
+    { name = "jax", extras = ["cuda13"], marker = "extra == 'cuda13'", specifier = ">=0.12.0.1" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "ott-jax", specifier = ">=0.6.0" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "sympy", specifier = ">=1.14.0" },
 ]
+provides-extras = ["cuda13"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]
