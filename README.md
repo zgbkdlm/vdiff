@@ -1,5 +1,6 @@
 # About
-This repository features the implementation of the paper "Time reversal of Volterra generative diffusion models". 
+This repository features the implementation of our paper "Time reversal of Volterra generative diffusion models". 
+Please see our preprint at https://arxiv.org/abs/2612.12799.
 
 # Install
 Do
@@ -31,7 +32,7 @@ Please cite our paper using the bibtex as follows.
 @article{Zhao2026vdiff,
     title = {Time reversal of Volterra generative diffusion models},
     author = {Zhao, Zheng and Kang, Jiayi and Daems, Rembert and Opper, Manfred and Naesseth Andersson, Christian},
-    journal = {arXiv preprint arXiv:xxxx.xxxxx},
+    journal = {arXiv preprint arXiv:2612.12799},
     year = {2026}
 }
 ```
